@@ -1,0 +1,24 @@
+:root {
+  /* Figma color tokens */
+  --primary: #f26852;
+  --secondary: #7188da;
+  --dark-neutral: #252525;
+  --light-neutral: #ffffff;
+
+  /* Typography */
+  --font-display: 'Clash Display', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Layout */
+  --page-max-width: 1280px;
+  --header-height: 80px;
+
+  /* Motion — Quick, Sharp, Snappy High-Velocity Contrast */
+  --ease-snap: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-crunch: cubic-bezier(0.22, 1.28, 0.36, 1);
+  --ease-collide: cubic-bezier(0.08, 0.96, 0.16, 1);
+  --dur-color: 70ms;
+  --dur-snap: 120ms;
+  --dur-crunch: 160ms;
+  --dur-collide: 260ms;
+}
