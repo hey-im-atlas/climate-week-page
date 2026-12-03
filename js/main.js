@@ -10,12 +10,16 @@
   const editorialCopy = document.querySelector('.editorial-copy');
   const navButtons = Array.from(document.querySelectorAll('[data-desk]'));
   const chapterTriggers = Array.from(document.querySelectorAll('[data-chapter]'));
-  const signInBtns = Array.from(document.querySelectorAll('[data-modal-trigger="signin"]'));
-  const subscribeBtns = Array.from(document.querySelectorAll('[data-modal-trigger="subscribe"]'));
-  const reportCtaBtns = Array.from(document.querySelectorAll('[data-modal-trigger="report"]'));
+  const modalTriggers = Array.from(document.querySelectorAll('[data-modal-trigger]'));
 
   let activeModalState = null;
   let lastFocusedElement = null;
+
+  function prefersReducedMotion() {
+    return Boolean(
+      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  }
 
   /**
    * Create a DOM element with attributes, event listeners, and children safely (no innerHTML).
@@ -92,6 +96,22 @@
     ]);
   }
 
+  function buildModalPanel(options) {
+    return createEl(
+      'div',
+      {
+        className: 'modal-panel' + (options.narrow ? ' modal-panel-narrow' : ''),
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-labelledby': options.titleId,
+        onClick: function (e) {
+          e.stopPropagation();
+        },
+      },
+      [buildModalHeader(options.eyebrow, options.title, options.titleId)].concat(options.children)
+    );
+  }
+
   function renderReportModal(chapterId) {
     const chapters = DATA.chapters;
     const activeChapter =
@@ -143,30 +163,18 @@
       createEl('span', { textContent: 'CONTRAST DATA DESK' }),
     ]);
 
-    return createEl(
-      'div',
-      {
-        className: 'modal-panel',
-        role: 'dialog',
-        'aria-modal': 'true',
-        'aria-labelledby': 'report-modal-title',
-        onClick: function (e) {
-          e.stopPropagation();
-        },
-      },
-      [
-        buildModalHeader(
-          'CONTRAST MEDIA // SPECIAL ISSUE: CLIMATE WEEK',
-          '2026 Climate Report',
-          'report-modal-title'
-        ),
+    return buildModalPanel({
+      eyebrow: 'CONTRAST MEDIA // SPECIAL ISSUE: CLIMATE WEEK',
+      title: '2026 Climate Report',
+      titleId: 'report-modal-title',
+      children: [
         tabs,
         metricBox,
         createEl('p', { className: 'modal-body-copy', textContent: activeChapter.summary }),
         findingsList,
         sourceBar,
-      ]
-    );
+      ],
+    });
   }
 
   function renderDeskModal(deskName) {
@@ -182,23 +190,15 @@
       ]);
     });
 
-    return createEl(
-      'div',
-      {
-        className: 'modal-panel',
-        role: 'dialog',
-        'aria-modal': 'true',
-        'aria-labelledby': 'desk-modal-title',
-        onClick: function (e) {
-          e.stopPropagation();
-        },
-      },
-      [
-        buildModalHeader('CONTRAST MEDIA // DESK', deskName, 'desk-modal-title'),
+    return buildModalPanel({
+      eyebrow: 'CONTRAST MEDIA // DESK',
+      title: deskName,
+      titleId: 'desk-modal-title',
+      children: [
         createEl('p', { className: 'modal-body-copy', textContent: desk.subtitle }),
         createEl('div', { className: 'desk-list' }, articleNodes),
-      ]
-    );
+      ],
+    });
   }
 
   function renderAuthModal(kind) {
@@ -260,23 +260,12 @@
     );
     formContainer.appendChild(form);
 
-    return createEl(
-      'div',
-      {
-        className: 'modal-panel modal-panel-narrow',
-        role: 'dialog',
-        'aria-modal': 'true',
-        'aria-labelledby': 'auth-modal-title',
-        onClick: function (e) {
-          e.stopPropagation();
-        },
-      },
-      [
-        buildModalHeader(
-          'CONTRAST MEDIA',
-          isSignIn ? 'Sign In' : 'Subscribe',
-          'auth-modal-title'
-        ),
+    return buildModalPanel({
+      eyebrow: 'CONTRAST MEDIA',
+      title: isSignIn ? 'Sign In' : 'Subscribe',
+      titleId: 'auth-modal-title',
+      narrow: true,
+      children: [
         createEl('p', {
           className: 'modal-body-copy',
           textContent: isSignIn
@@ -284,8 +273,8 @@
             : 'Get CONTRAST Special Issues including the 2026 Climate Week series delivered to your inbox.',
         }),
         formContainer,
-      ]
-    );
+      ],
+    });
   }
 
   function openModal(state, captureFocus) {
@@ -359,11 +348,9 @@
     const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
     targetTop = Math.max(0, Math.min(targetTop, maxScroll));
 
-    const prefersReducedMotion =
-      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.scrollTo({
       top: targetTop,
-      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
     });
   }
 
@@ -393,21 +380,14 @@
     });
   });
 
-  signInBtns.forEach(function (btn) {
+  modalTriggers.forEach(function (btn) {
     btn.addEventListener('click', function () {
-      openModal({ type: 'signin' });
-    });
-  });
-
-  subscribeBtns.forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      openModal({ type: 'subscribe' });
-    });
-  });
-
-  reportCtaBtns.forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      openModal({ type: 'report', chapterId: 'solar' });
+      const triggerType = btn.getAttribute('data-modal-trigger');
+      if (triggerType === 'report') {
+        openModal({ type: 'report', chapterId: 'solar' });
+      } else if (triggerType === 'signin' || triggerType === 'subscribe') {
+        openModal({ type: triggerType });
+      }
     });
   });
 
@@ -466,9 +446,7 @@
   }
 
   function initScrollCrunch() {
-    const prefersReducedMotion =
-      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion || !('IntersectionObserver' in window) || !editorialCopy) return;
+    if (prefersReducedMotion() || !('IntersectionObserver' in window) || !editorialCopy) return;
 
     editorialCopy.classList.add('is-crunch-ready');
 
