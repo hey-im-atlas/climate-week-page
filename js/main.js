@@ -63,22 +63,28 @@
     document.body.classList.toggle('mobile-menu-open', open);
   }
 
-  function updateNavExpandedState(activeDesk) {
+  function updateNavActiveState(activeDesk) {
     navButtons.forEach(function (btn) {
       const desk = btn.getAttribute('data-desk');
-      btn.setAttribute('aria-expanded', String(desk === activeDesk));
+      btn.classList.toggle('is-active', Boolean(activeDesk && desk === activeDesk));
     });
   }
 
   function closeModal() {
+    if (!modalRoot) return;
     activeModalState = null;
     modalRoot.replaceChildren();
     document.body.classList.remove('modal-open');
-    updateNavExpandedState(null);
-    if (lastFocusedElement && typeof lastFocusedElement.focus === 'function') {
+    updateNavActiveState(null);
+    if (
+      lastFocusedElement &&
+      lastFocusedElement.isConnected &&
+      lastFocusedElement.getClientRects().length > 0 &&
+      typeof lastFocusedElement.focus === 'function'
+    ) {
       lastFocusedElement.focus();
-      lastFocusedElement = null;
     }
+    lastFocusedElement = null;
   }
 
   function buildModalHeader(eyebrowText, titleText, titleId) {
@@ -112,72 +118,130 @@
     );
   }
 
-  function renderReportModal(chapterId) {
-    const chapters = DATA.chapters;
-    const activeChapter =
-      chapters.find(function (c) {
-        return c.id === chapterId;
-      }) || chapters[0];
-
-    const tabs = createEl(
-      'div',
-      { className: 'chapter-tabs', role: 'tablist', 'aria-label': 'Report chapters' },
-      chapters.map(function (chapter) {
-        const isSelected = chapter.id === activeChapter.id;
-        return createEl('button', {
-          type: 'button',
-          role: 'tab',
-          'aria-selected': String(isSelected),
-          className: 'chapter-tab-btn' + (isSelected ? ' is-active' : ''),
-          textContent: chapter.tabLabel,
-          onClick: function () {
-            openModal({ type: 'report', chapterId: chapter.id }, false);
-          },
-        });
-      })
-    );
-
+  function buildChapterContent(chapter) {
     const metricBox = createEl('div', { className: 'chapter-hero-metric' }, [
       createEl('p', {
         className:
           'chapter-metric-value' +
-          (activeChapter.metricVariant === 'secondary' ? ' is-secondary' : ''),
-        textContent: activeChapter.metric,
+          (chapter.metricVariant === 'secondary' ? ' is-secondary' : ''),
+        textContent: chapter.metric,
       }),
       createEl('p', {
         className: 'chapter-metric-headline',
-        textContent: activeChapter.headline,
+        textContent: chapter.headline,
       }),
     ]);
 
     const findingsList = createEl(
       'ul',
       { className: 'modal-body-copy' },
-      activeChapter.keyFindings.map(function (finding) {
+      chapter.keyFindings.map(function (finding) {
         return createEl('li', { textContent: finding });
       })
     );
 
     const sourceBar = createEl('div', { className: 'chapter-source-bar' }, [
-      createEl('span', { textContent: 'SOURCE: ' + activeChapter.sourceLabel }),
+      createEl('span', { textContent: 'SOURCE: ' + chapter.sourceLabel }),
       createEl('span', { textContent: 'CONTRAST DATA DESK' }),
     ]);
+
+    return createEl(
+      'div',
+      {
+        id: 'chapter-tabpanel',
+        role: 'tabpanel',
+        'aria-labelledby': 'chapter-tab-' + chapter.id,
+        tabindex: '0',
+      },
+      [
+        metricBox,
+        createEl('p', { className: 'modal-body-copy', textContent: chapter.summary }),
+        findingsList,
+        sourceBar,
+      ]
+    );
+  }
+
+  function renderReportModal(chapterId) {
+    if (!DATA || !Array.isArray(DATA.chapters) || !DATA.chapters.length) return null;
+    const chapters = DATA.chapters;
+    const activeChapter =
+      chapters.find(function (c) {
+        return c.id === chapterId;
+      }) || chapters[0];
+
+    const tabPanelHost = createEl('div', null, [buildChapterContent(activeChapter)]);
+    let tabButtons = [];
+
+    function selectChapter(nextId, focusTab) {
+      const nextChapter = chapters.find(function (c) {
+        return c.id === nextId;
+      });
+      if (!nextChapter) return;
+      activeModalState = { type: 'report', chapterId: nextChapter.id };
+
+      tabButtons.forEach(function (tabBtn, index) {
+        const isSelected = chapters[index].id === nextChapter.id;
+        tabBtn.setAttribute('aria-selected', String(isSelected));
+        tabBtn.setAttribute('tabindex', isSelected ? '0' : '-1');
+        tabBtn.classList.toggle('is-active', isSelected);
+        if (isSelected && focusTab) {
+          tabBtn.focus();
+        }
+      });
+
+      tabPanelHost.replaceChildren(buildChapterContent(nextChapter));
+    }
+
+    tabButtons = chapters.map(function (chapter, index) {
+      const isSelected = chapter.id === activeChapter.id;
+      return createEl('button', {
+        type: 'button',
+        id: 'chapter-tab-' + chapter.id,
+        role: 'tab',
+        'aria-controls': 'chapter-tabpanel',
+        'aria-selected': String(isSelected),
+        tabindex: isSelected ? '0' : '-1',
+        className: 'chapter-tab-btn' + (isSelected ? ' is-active' : ''),
+        textContent: chapter.tabLabel,
+        onClick: function () {
+          selectChapter(chapter.id, false);
+        },
+        onKeydown: function (event) {
+          let nextIndex = -1;
+          if (event.key === 'ArrowRight') {
+            nextIndex = (index + 1) % chapters.length;
+          } else if (event.key === 'ArrowLeft') {
+            nextIndex = (index - 1 + chapters.length) % chapters.length;
+          } else if (event.key === 'Home') {
+            nextIndex = 0;
+          } else if (event.key === 'End') {
+            nextIndex = chapters.length - 1;
+          }
+          if (nextIndex !== -1) {
+            event.preventDefault();
+            selectChapter(chapters[nextIndex].id, true);
+          }
+        },
+      });
+    });
+
+    const tabs = createEl(
+      'div',
+      { className: 'chapter-tabs', role: 'tablist', 'aria-label': 'Report chapters' },
+      tabButtons
+    );
 
     return buildModalPanel({
       eyebrow: 'CONTRAST MEDIA // SPECIAL ISSUE: CLIMATE WEEK',
       title: '2026 Climate Report',
       titleId: 'report-modal-title',
-      children: [
-        tabs,
-        metricBox,
-        createEl('p', { className: 'modal-body-copy', textContent: activeChapter.summary }),
-        findingsList,
-        sourceBar,
-      ],
+      children: [tabs, tabPanelHost],
     });
   }
 
   function renderDeskModal(deskName) {
+    if (!DATA || !DATA.desks || !DATA.desks[deskName]) return null;
     const desk = DATA.desks[deskName];
     const articleNodes = desk.items.map(function (article) {
       return createEl('article', { className: 'desk-item' }, [
@@ -206,10 +270,12 @@
     const emailInput = createEl('input', {
       type: 'email',
       required: 'required',
+      autocomplete: 'email',
       className: 'form-input',
       placeholder: 'reader@contrastmedia.org',
     });
 
+    let passwordInput = null;
     const fields = [
       createEl('label', { className: 'form-field' }, [
         createEl('span', { className: 'form-label', textContent: 'Email Address' }),
@@ -218,15 +284,17 @@
     ];
 
     if (isSignIn) {
+      passwordInput = createEl('input', {
+        type: 'password',
+        required: 'required',
+        autocomplete: 'current-password',
+        className: 'form-input',
+        placeholder: '••••••••',
+      });
       fields.push(
         createEl('label', { className: 'form-field' }, [
           createEl('span', { className: 'form-label', textContent: 'Password' }),
-          createEl('input', {
-            type: 'password',
-            required: 'required',
-            className: 'form-input',
-            placeholder: '••••••••',
-          }),
+          passwordInput,
         ])
       );
     }
@@ -246,14 +314,21 @@
         className: 'modal-form',
         onSubmit: function (event) {
           event.preventDefault();
-          const trimmed = emailInput.value.trim();
-          if (!trimmed) return;
+          const trimmedEmail = emailInput.value.trim();
+          const trimmedPassword = passwordInput ? passwordInput.value.trim() : '';
+          if (!trimmedEmail || (isSignIn && !trimmedPassword)) return;
           const message = isSignIn
-            ? 'Signed in as ' + trimmed + '. Full 2026 archive access unlocked.'
-            : 'Subscribed ' + trimmed + ' to CONTRAST Media // Climate Week & Special Issues.';
-          formContainer.replaceChildren(
-            createEl('div', { className: 'form-feedback', textContent: message })
-          );
+            ? 'Signed in as ' + trimmedEmail + '. Full 2026 archive access unlocked.'
+            : 'Subscribed ' + trimmedEmail + ' to CONTRAST Media // Climate Week & Special Issues.';
+          const feedback = createEl('div', {
+            className: 'form-feedback',
+            role: 'status',
+            'aria-live': 'polite',
+            tabindex: '-1',
+            textContent: message,
+          });
+          formContainer.replaceChildren(feedback);
+          feedback.focus();
         },
       },
       fields
@@ -277,14 +352,8 @@
     });
   }
 
-  function openModal(state, captureFocus) {
-    if (captureFocus !== false) {
-      lastFocusedElement = document.activeElement;
-    }
-    activeModalState = state;
-    setMobileMenuOpen(false);
-    updateNavExpandedState(state.type === 'desk' ? state.desk : null);
-    document.body.classList.add('modal-open');
+  function openModal(state) {
+    if (!modalRoot) return;
 
     let panel;
     if (state.type === 'report') {
@@ -295,18 +364,19 @@
       panel = renderAuthModal(state.type);
     }
 
-    const existingBackdrop =
-      captureFocus === false ? modalRoot.querySelector('.modal-backdrop') : null;
+    if (!panel) return;
 
-    if (existingBackdrop) {
-      panel.classList.add('is-static');
-      existingBackdrop.replaceChildren(panel);
-      const activeTab = panel.querySelector('.chapter-tab-btn.is-active');
-      if (activeTab) {
-        activeTab.focus();
-      }
-      return;
+    const triggerEl = document.activeElement;
+    if (mobileDrawer && triggerEl && mobileDrawer.contains(triggerEl) && mobileToggleBtn) {
+      lastFocusedElement = mobileToggleBtn;
+    } else {
+      lastFocusedElement = triggerEl;
     }
+
+    activeModalState = state;
+    setMobileMenuOpen(false);
+    updateNavActiveState(state.type === 'desk' ? state.desk : null);
+    document.body.classList.add('modal-open');
 
     const backdrop = createEl(
       'div',
@@ -326,7 +396,7 @@
   if (logoBtn) {
     logoBtn.addEventListener('click', function () {
       setMobileMenuOpen(false);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
     });
   }
 
@@ -367,7 +437,7 @@
   navButtons.forEach(function (btn) {
     btn.addEventListener('click', function () {
       const desk = btn.getAttribute('data-desk');
-      if (desk && DATA.desks[desk]) {
+      if (desk && DATA && DATA.desks && DATA.desks[desk]) {
         openModal({ type: 'desk', desk: desk });
       }
     });
@@ -391,17 +461,18 @@
     });
   });
 
-  function trapModalFocus(event) {
-    const panel = modalRoot.querySelector('.modal-panel');
-    if (!panel) return;
-    const focusable = Array.from(
-      panel.querySelectorAll(
+  function getFocusableElements(container) {
+    if (!container) return [];
+    return Array.from(
+      container.querySelectorAll(
         'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
       )
     ).filter(function (el) {
       return !el.hidden && el.getClientRects().length > 0;
     });
+  }
 
+  function trapFocusInList(event, focusable, isInsideFn) {
     if (!focusable.length) {
       event.preventDefault();
       return;
@@ -409,21 +480,39 @@
 
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
+    const isInside = isInsideFn(document.activeElement);
+
     if (event.shiftKey) {
-      if (document.activeElement === first || !panel.contains(document.activeElement)) {
+      if (document.activeElement === first || !isInside) {
         event.preventDefault();
         last.focus();
       }
-    } else if (document.activeElement === last || !panel.contains(document.activeElement)) {
+    } else if (document.activeElement === last || !isInside) {
       event.preventDefault();
       first.focus();
     }
   }
 
   window.addEventListener('keydown', function (event) {
-    if (event.key === 'Tab' && activeModalState) {
-      trapModalFocus(event);
-      return;
+    if (event.key === 'Tab') {
+      if (activeModalState && modalRoot) {
+        const panel = modalRoot.querySelector('.modal-panel');
+        if (panel) {
+          trapFocusInList(event, getFocusableElements(panel), function (el) {
+            return panel.contains(el);
+          });
+        }
+        return;
+      }
+      if (mobileDrawer && !mobileDrawer.hidden) {
+        const drawerFocusables = (mobileToggleBtn ? [mobileToggleBtn] : []).concat(
+          getFocusableElements(mobileDrawer)
+        );
+        trapFocusInList(event, drawerFocusables, function (el) {
+          return el === mobileToggleBtn || mobileDrawer.contains(el);
+        });
+        return;
+      }
     }
     if (event.key !== 'Escape') return;
     if (activeModalState) {
@@ -446,7 +535,11 @@
   }
 
   function initScrollCrunch() {
-    if (prefersReducedMotion() || !('IntersectionObserver' in window) || !editorialCopy) return;
+    if (!editorialCopy) return;
+    if (prefersReducedMotion() || !('IntersectionObserver' in window)) {
+      editorialCopy.classList.add('is-crunch-visible');
+      return;
+    }
 
     editorialCopy.classList.add('is-crunch-ready');
 
@@ -464,24 +557,5 @@
     observer.observe(editorialCopy);
   }
 
-  function predecodePhotos() {
-    const photos = document.querySelectorAll(
-      '.mountain-banner-img, .story-photo-img, .story-photo-img-ev'
-    );
-    photos.forEach(function (img) {
-      if (typeof img.decode !== 'function') return;
-      const runDecode = function () {
-        img.decode().catch(function () {});
-      };
-      if (img.complete) {
-        runDecode();
-      } else {
-        img.addEventListener('load', runDecode, { once: true });
-        runDecode();
-      }
-    });
-  }
-
   initScrollCrunch();
-  predecodePhotos();
 })();
